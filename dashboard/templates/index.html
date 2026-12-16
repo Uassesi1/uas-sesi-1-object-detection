@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UAS Sesi 1 — Edge AI Object Detection</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --border:#334155; --text:#f1f5f9; --muted:#94a3b8; --accent:#38bdf8; --ok:#22c55e; --err:#ef4444; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); padding:16px; }
+    .wrap { max-width:960px; margin:0 auto; }
+    h1 { margin:0 0 4px; font-size:1.5rem; }
+    .sub { color:var(--muted); margin:0 0 18px; font-size:0.9rem; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:16px; }
+    .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+    input[type=file] { flex:1; min-width:220px; background:#0f172a; color:var(--text); border:1px solid var(--border); padding:10px; border-radius:8px; }
+    button { background:var(--accent); color:#0f172a; font-weight:700; border:none; padding:11px 18px; border-radius:8px; cursor:pointer; }
+    button:disabled { opacity:0.5; cursor:not-allowed; }
+    .badge { display:inline-block; padding:4px 10px; border-radius:999px; font-size:0.8rem; background:#0f172a; border:1px solid var(--border); margin-right:6px; margin-bottom:6px; }
+    .badge strong { color:var(--accent); }
+    .err { color:#fecaca; background:#450a0a; border:1px solid #991b1b; padding:10px 12px; border-radius:8px; margin-top:12px; display:none; }
+    img.preview { width:100%; max-height:520px; object-fit:contain; border-radius:8px; border:1px solid var(--border); background:#020617; margin-top:12px; }
+    table { width:100%; border-collapse:collapse; font-size:0.86rem; margin-top:8px; }
+    th, td { text-align:left; padding:8px; border-bottom:1px solid var(--border); }
+    th { color:var(--muted); font-weight:600; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Edge AI Object Detection Dashboard</h1>
+    <p class="sub">UAS Sesi 1 — Hybrid Cloud (Azure HTTPS) &harr; Edge AI (NVIDIA Jetson)</p>
+
+    <div class="card">
+      <form id="uploadForm" class="row">
+        <input id="fileInput" type="file" accept="image/*" required />
+        <button id="submitBtn" type="submit">Deteksi Objek</button>
+      </form>
+      <div id="errBox" class="err"></div>
+      <div id="resultBox" style="display:none; margin-top:14px;">
+        <div id="metaBadges"></div>
+        <img id="resultImg" class="preview" alt="Hasil Deteksi Objek" />
+        <h3 style="margin:14px 0 6px; font-size:1rem;">Objek Terdeteksi</h3>
+        <table>
+          <thead><tr><th>#</th><th>Label</th><th>Confidence</th><th>Bounding Box</th></tr></thead>
+          <tbody id="detBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;">
+        <h2 style="margin:0; font-size:1.1rem;">Riwayat Statistik Deteksi (Persisten di Edge)</h2>
+        <button type="button" onclick="loadStats()">Refresh Statistik</button>
+      </div>
+      <div id="statsSummary" style="margin-top:10px;"></div>
+      <table>
+        <thead><tr><th>Waktu (UTC)</th><th>File</th><th>Ukuran</th><th>Objek</th><th>Label</th><th>Inferensi</th></tr></thead>
+        <tbody id="histBody"><tr><td colspan="6" style="color:#94a3b8;">Memuat statistik...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById("uploadForm");
+    const fileInput = document.getElementById("fileInput");
+    const submitBtn = document.getElementById("submitBtn");
+    const errBox = document.getElementById("errBox");
+    const resultBox = document.getElementById("resultBox");
+
+    function showErr(msg) {
+      errBox.textContent = msg;
+      errBox.style.display = "block";
+    }
+    function clearErr() {
+      errBox.style.display = "none";
+    }
+
+    async function loadStats() {
+      try {
+        const res = await fetch("/api/stats");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        const srv = data.server || {};
+        document.getElementById("statsSummary").innerHTML =
+          `<span class="badge">Total Request: <strong>${data.total_requests ?? 0}</strong></span>` +
+          `<span class="badge">Total Objek: <strong>${data.total_objects ?? 0}</strong></span>` +
+          `<span class="badge">Edge Arch: <strong>${srv.architecture || "-"}</strong></span>` +
+          `<span class="badge">Kernel: <strong>${srv.kernel || "-"}</strong></span>`;
+        const rows = (data.history || []).slice(0, 20).map(h =>
+          `<tr><td>${(h.timestamp||"").replace("T"," ").slice(0,19)}</td><td>${h.filename}</td><td>${h.file_size_kb} KB</td><td>${h.object_count}</td><td>${(h.labels||[]).join(", ") || "-"}</td><td>${h.inference_ms} ms</td></tr>`
+        ).join("");
+        document.getElementById("histBody").innerHTML = rows || `<tr><td colspan="6" style="color:#94a3b8;">Belum ada riwayat deteksi.</td></tr>`;
+      } catch (e) {
+        document.getElementById("histBody").innerHTML = `<tr><td colspan="6" style="color:#fca5a5;">Gagal memuat statistik: ${e.message}</td></tr>`;
+      }
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearErr();
+      const file = fileInput.files[0];
+      if (!file) return;
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Memproses di Edge AI...";
+      try {
+        const fd = new FormData();
+        fd.append("image", file);
+        const res = await fetch("/api/detect", { method: "POST", body: fd });
+        const text = await res.text();
+        let data;
+        try { data = JSON.parse(text); } catch { throw new Error(`HTTP ${res.status}: ${text.slice(0,160)}`); }
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+        const srv = data.server || {};
+        document.getElementById("metaBadges").innerHTML =
+          `<span class="badge">Inferensi: <strong>${data.inference_ms} ms</strong></span>` +
+          `<span class="badge">Objek: <strong>${data.object_count}</strong></span>` +
+          `<span class="badge">Arch: <strong>${srv.architecture}</strong></span>` +
+          `<span class="badge">Kernel: <strong>${srv.kernel}</strong></span>` +
+          `<span class="badge">Host: <strong>${srv.hostname}</strong></span>` +
+          (srv.soc_temp_c !== null && srv.soc_temp_c !== undefined ? `<span class="badge">SoC Temp: <strong>${srv.soc_temp_c} °C</strong></span>` : "");
+
+        document.getElementById("resultImg").src = data.annotated_image_base64;
+        document.getElementById("detBody").innerHTML = (data.detections || []).map((d, i) =>
+          `<tr><td>${i+1}</td><td>${d.label}</td><td>${(d.confidence*100).toFixed(1)}%</td><td>[${d.bbox.join(", ")}]</td></tr>`
+        ).join("") || `<tr><td colspan="4" style="color:#94a3b8;">Tidak ada objek terdeteksi.</td></tr>`;
+
+        resultBox.style.display = "block";
+        loadStats();
+      } catch (err) {
+        showErr(err.message);
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Deteksi Objek";
+      }
+    });
+
+    loadStats();
+  </script>
+</body>
+</html>
