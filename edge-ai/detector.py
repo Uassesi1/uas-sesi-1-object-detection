@@ -53,7 +53,8 @@ class ObjectDetector:
         canvas[dh : dh + nh, dw : dw + nw] = resized
         return canvas, scale, dw, dh
 
-    def detect(self, image_bgr: np.ndarray):
+    def detect(self, image_bgr: np.ndarray, conf_thresh: float = None):
+        thresh = float(conf_thresh) if conf_thresh is not None else self.conf_thresh
         orig_h, orig_w = image_bgr.shape[:2]
         padded, scale, dw, dh = self._letterbox(image_bgr)
 
@@ -75,7 +76,7 @@ class ObjectDetector:
         class_ids = np.argmax(class_scores, axis=1)
         confidences = class_scores[np.arange(len(preds)), class_ids]
 
-        mask = confidences >= self.conf_thresh
+        mask = confidences >= thresh
         boxes_xywh = boxes_xywh[mask]
         confidences = confidences[mask]
         class_ids = class_ids[mask]
@@ -101,7 +102,7 @@ class ObjectDetector:
             indices = cv2.dnn.NMSBoxes(
                 nms_boxes,
                 confidences.tolist(),
-                self.conf_thresh,
+                thresh,
                 self.iou_thresh,
             )
             if len(indices) > 0:
