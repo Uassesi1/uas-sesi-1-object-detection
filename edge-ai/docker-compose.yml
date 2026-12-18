@@ -1,0 +1,63 @@
+services:
+  edge-ai-1:
+    build: .
+    container_name: edge-ai-1
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - WORKER_ID=edge-ai-1
+      - DATA_DIR=/app/data
+      - MODEL_PATH=/app/models/yolov8n.onnx
+      - MAX_UPLOAD_MB=10
+    volumes:
+      - edge_shared_data:/app/data
+    networks:
+      - edge_net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  edge-ai-2:
+    build: .
+    container_name: edge-ai-2
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - WORKER_ID=edge-ai-2
+      - DATA_DIR=/app/data
+      - MODEL_PATH=/app/models/yolov8n.onnx
+      - MAX_UPLOAD_MB=10
+    volumes:
+      - edge_shared_data:/app/data
+    networks:
+      - edge_net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  nginx-lb:
+    image: nginx:alpine
+    container_name: edge-nginx-lb
+    restart: unless-stopped
+    ports:
+      - "${JETSON_TS_IP}:80:80"
+    volumes:
+      - ./nginx.conf.template:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - edge-ai-1
+      - edge-ai-2
+    networks:
+      - edge_net
+
+volumes:
+  edge_shared_data:
+
+networks:
+  edge_net:
+    driver: bridge
