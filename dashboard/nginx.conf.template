@@ -1,0 +1,67 @@
+events {
+    worker_connections 1024;
+}
+
+http {
+    client_max_body_size 10M;
+
+    limit_req_zone $binary_remote_addr zone=uas_limit:10m rate=2r/s;
+    limit_req_status 429;
+
+    server {
+        listen 80;
+        server_name uas-kelompok33.malaysiawest.cloudapp.azure.com;
+        return 301 https://$host$request_uri;
+    }
+
+    server {
+        listen 443 ssl;
+        server_name uas-kelompok33.malaysiawest.cloudapp.azure.com;
+
+        ssl_certificate /etc/nginx/ssl/fullchain.crt;
+        ssl_certificate_key /etc/nginx/ssl/privkey.key;
+
+        add_header X-UAS-Group "Kelompok 33 - 2505110033, 2505110041" always;
+
+        # Halaman Admin (Basic Auth -> dashboard:8000)
+        location = /admin {
+            auth_basic "UAS Admin Area";
+            auth_basic_user_file /etc/nginx/.htpasswd;
+            proxy_pass http://dashboard:8000;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-Proto https;
+        }
+
+        # API Admin (Basic Auth + Token -> Jetson VPN)
+        location ~ ^/api/stats/(reset|export)$ {
+            auth_basic "UAS Admin Area";
+            auth_basic_user_file /etc/nginx/.htpasswd;
+            proxy_pass http://JETSON_TS_IP_HERE;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Edge-Token "EDGE_TOKEN_HERE";
+            proxy_read_timeout 120s;
+        }
+
+        # API Publik (Rate Limit + Token -> Jetson VPN)
+        location ~ ^/api/(detect|stats)$ {
+            limit_req zone=uas_limit burst=2 nodelay;
+            proxy_pass http://JETSON_TS_IP_HERE;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Edge-Token "EDGE_TOKEN_HERE";
+            proxy_read_timeout 120s;
+        }
+
+        # Dashboard Publik (/, /health -> dashboard:8000)
+        location / {
+            limit_req zone=uas_limit burst=2 nodelay;
+            proxy_pass http://dashboard:8000;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto https;
+        }
+    }
+}

@@ -1,0 +1,32 @@
+services:
+  dashboard:
+    build: .
+    container_name: uas-dashboard
+    restart: unless-stopped
+    networks:
+      - dash_net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  nginx-gateway:
+    image: nginx:alpine
+    container_name: uas-nginx-gateway
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+      - ./.htpasswd:/etc/nginx/.htpasswd:ro
+    depends_on:
+      - dashboard
+    networks:
+      - dash_net
+
+networks:
+  dash_net:
+    driver: bridge
