@@ -1,0 +1,10 @@
+.env
+*.env
+*.key
+*.crt
+*.pem
+.htpasswd
+nginx.conf
+edge-ai/data/
+__pycache__/
+*.pyc
